@@ -99,7 +99,7 @@ source checkout runs without Composer. The block must be built before it appears
 the shortcode works either way. The compiled block script in `build/` is produced from the source
 in `blocks/` with `@wordpress/scripts`; both ship in the release.
 
-CI (GitHub Actions) lints and tests on PHP 8.1–8.4, stages the release archive, runs the
+CI (GitHub Actions) lints and tests on PHP 8.1–8.6, stages the release archive, runs the
 WordPress.org [Plugin Check](https://wordpress.org/plugins/plugin-check/) against it, and installs
 the archive on WordPress 6.6 and the latest release with `WP_DEBUG` on, loading every
 admin screen and failing on any PHP notice, warning or deprecation from the plugin.
