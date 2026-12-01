@@ -10,6 +10,6 @@
 		"lint:js": "wp-scripts lint-js blocks"
 	},
 	"devDependencies": {
-		"@wordpress/scripts": "^37.0.0"
+		"@wordpress/scripts": "^37.2.0"
 	}
 }
