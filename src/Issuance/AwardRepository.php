@@ -76,11 +76,11 @@ class AwardRepository {
 	/**
 	 * Claim the right to award a badge to a learner *without* a trigger.
 	 *
-	 * Manual and backfill-without-trigger awards store a NULL trigger_id, and
-	 * MySQL permits many NULLs in a unique index — so the (user_id, trigger_id)
-	 * index does NOT deduplicate these. The check is therefore explicit and at
-	 * badge level: "does this person already have this badge, however it was
-	 * awarded?". Returns 0 when they do.
+	 * Awards made by hand (and backfills run before 1.0.2) store a NULL
+	 * trigger_id, and MySQL permits many NULLs in a unique index — so the
+	 * (user_id, trigger_id) index does NOT deduplicate these. The check is
+	 * therefore explicit and at badge level: "does this person already have this
+	 * badge, however it was awarded?". Returns 0 when they do.
 	 *
 	 * @param int    $user_id  Learner.
 	 * @param int    $badge_id Local badge id.
@@ -274,11 +274,87 @@ class AwardRepository {
 	}
 
 	/**
-	 * Whether a learner already has a non-failed award of a badge.
+	 * Put a learner's abandoned award for a trigger back in the queue.
+	 *
+	 * The unique index allows one row per learner and trigger, so an award the
+	 * retries gave up on is reused rather than replaced. Returns its id, or 0
+	 * when there is none.
+	 *
+	 * @param int    $user_id    Learner.
+	 * @param int    $badge_id   Local badge id.
+	 * @param int    $trigger_id Trigger id.
+	 * @param string $email      Recipient email, as it is now.
+	 */
+	public function revive_abandoned( int $user_id, int $badge_id, int $trigger_id, string $email ): int {
+		global $wpdb;
+
+		$table = Schema::table( 'awards' );
+
+		$id = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT id FROM {$table}
+				WHERE user_id = %d AND badge_id = %d AND trigger_id = %d AND status = %s",
+				$user_id,
+				$badge_id,
+				$trigger_id,
+				self::STATUS_ABANDONED
+			)
+		);
+
+		if ( $id <= 0 ) {
+			return 0;
+		}
+
+		$updated = $wpdb->update(
+			$table,
+			array(
+				'status'          => self::STATUS_PENDING,
+				'attempts'        => 0,
+				'error_message'   => null,
+				'recipient_email' => $email,
+			),
+			array(
+				'id'     => $id,
+				'status' => self::STATUS_ABANDONED,
+			)
+		);
+
+		return $updated ? $id : 0;
+	}
+
+	/**
+	 * Whether a learner has a live award of a badge that no trigger is recorded
+	 * for: one made by hand, or a backfill run before 1.0.2.
+	 *
+	 * An abandoned award does not count, since that badge was never issued.
+	 *
+	 * @param int $user_id  Learner.
+	 * @param int $badge_id Local badge id.
+	 */
+	public function has_untriggered_award( int $user_id, int $badge_id ): bool {
+		global $wpdb;
+
+		$table = Schema::table( 'awards' );
+
+		return (bool) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT id FROM {$table}
+				WHERE user_id = %d AND badge_id = %d AND trigger_id IS NULL AND status <> %s
+				LIMIT 1",
+				$user_id,
+				$badge_id,
+				self::STATUS_ABANDONED
+			)
+		);
+	}
+
+	/**
+	 * Whether a learner already has a badge, or an award of it on the way.
 	 *
 	 * Trigger-driven issuance is deduplicated by the unique index; this covers
-	 * the badge-level question milestone 5's manual and backfill runs ask
-	 * ("has this person already got this badge, however it was awarded?").
+	 * the badge-level question manual and backfill runs ask ("has this person
+	 * already got this badge, however it was awarded?"). A failed award counts
+	 * because it is still being retried; only an abandoned one does not.
 	 *
 	 * @param int $user_id  Learner.
 	 * @param int $badge_id Local badge id.
@@ -291,12 +367,11 @@ class AwardRepository {
 		return (bool) $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT id FROM {$table}
-				WHERE user_id = %d AND badge_id = %d AND status IN ( %s, %s )
+				WHERE user_id = %d AND badge_id = %d AND status <> %s
 				LIMIT 1",
 				$user_id,
 				$badge_id,
-				self::STATUS_ISSUED,
-				self::STATUS_PENDING
+				self::STATUS_ABANDONED
 			)
 		);
 	}

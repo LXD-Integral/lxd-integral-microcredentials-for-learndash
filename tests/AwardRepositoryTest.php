@@ -94,4 +94,26 @@ final class AwardRepositoryTest extends TestCase {
 		$this->assertStringContainsString( "b.provider = 'obf'", $sql );
 		$this->assertCount( 1, $GLOBALS['wpdb']->queries );
 	}
+
+	public function test_only_an_abandoned_award_leaves_the_badge_open(): void {
+		$this->awards->has_badge( 7, 3 );
+		$this->assertStringContainsString( "user_id = 7 AND badge_id = 3 AND status <> 'abandoned'", $this->last_query() );
+
+		$this->awards->has_untriggered_award( 7, 3 );
+		$this->assertStringContainsString( "user_id = 7 AND badge_id = 3 AND trigger_id IS NULL AND status <> 'abandoned'", $this->last_query() );
+	}
+
+	public function test_reviving_touches_only_an_abandoned_row(): void {
+		$this->assertSame( 0, $this->awards->revive_abandoned( 7, 3, 11, 'a@example.test' ) );
+		$this->assertSame( array(), $GLOBALS['wpdb']->updates );
+
+		$GLOBALS['wpdb']->var_result = '42';
+		$this->assertSame( 42, $this->awards->revive_abandoned( 7, 3, 11, 'a@example.test' ) );
+		$this->assertStringContainsString( "trigger_id = 11 AND status = 'abandoned'", $this->last_query() );
+
+		[ , $data, $where ] = $GLOBALS['wpdb']->updates[0];
+		$this->assertSame( array( 'id' => 42, 'status' => 'abandoned' ), $where );
+		$this->assertSame( 'pending', $data['status'] );
+		$this->assertSame( 0, $data['attempts'] );
+	}
 }

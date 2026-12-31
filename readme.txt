@@ -4,7 +4,7 @@ Tags: open badges, learndash, badges, microcredentials, cancred
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.0.1
+Stable tag: 1.0.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -66,7 +66,7 @@ The block editor script ships as compiled JavaScript in `build/`; its human-read
 4. Go to **Open Badges → Triggers** and add a rule mapping a LearnDash completion to a badge.
 5. Add the **Earned Badges** block, or the `[user_badges]` shortcode, to any page.
 
-The `[user_badges]` shortcode accepts these optional attributes: `user` (user ID, defaults to the current visitor), `columns` (1–6, default 3), `size` (badge image size in px, 32–256, default 96), `show_name` (1/0), `link` (1/0, link each badge image to the provider's badge page), `export` (1/0, "Save & share" link, owner only), `verify` (1/0, "Verify" link).
+The `[user_badges]` shortcode accepts these optional attributes: `user` (user ID, defaults to the current visitor; naming another learner works only on a page whose author can list users, such as an administrator), `columns` (1–6, default 3), `size` (badge image size in px, 32–256, default 96), `show_name` (1/0), `link` (1/0, link each badge image to the provider's badge page), `export` (1/0, "Save & share" link, owner only), `verify` (1/0, "Verify" link).
 
 == Frequently Asked Questions ==
 
@@ -132,7 +132,7 @@ Yes. Pages showing a visitor's own badge list are excluded from full-page cachin
 
 = Can learners request their data? =
 
-Yes. The plugin plugs into WordPress's **Tools → Export Personal Data** and **Erase Personal Data**: an export lists every badge awarded to the email address, and an erasure removes the email address from the award records and deletes the learner's activity-log entries. The award records themselves are kept, so a badge is never issued twice, and the credential remains at the provider.
+Yes. The plugin plugs into WordPress's **Tools → Export Personal Data** and **Erase Personal Data**: an export lists every badge awarded to the account with that email address, and an erasure removes the email address from those award records and deletes the learner's activity-log entries. Awards left behind by a deleted account are matched by the address the badge was sent to. The award records themselves are kept, so a badge is never issued twice, and the credential remains at the provider.
 
 = Does it work on multisite? =
 
@@ -161,6 +161,16 @@ Privately, please: use the "Report a vulnerability" form on the plugin's GitHub 
 
 == Changelog ==
 
+= 1.0.2 =
+This release fixes the findings of an independent security review.
+
+* Security: the `[user_badges user="…"]` shortcode shows another learner's badges only on a page whose author can list users (administrators, by default). Before, a Contributor could look up any learner's badges. Learners still see their own badges everywhere, and the Earned Badges block is unchanged. Sites can adjust the rule with the `obld_shortcode_may_show_user` filter.
+* Security: personal data requests match awards by account. The stored email address is used only for awards whose account was deleted, so someone who takes over an address no longer receives the previous learner's record.
+* Security: a badge's share and verify links are stored only when the provider's answer matches the award's event and recipient.
+* Fix: a learner awarded by a backfill or by hand is no longer issued the same badge again when they next complete the item.
+* Fix: a hand award or a backfill skips a learner whose earlier attempt at the same badge is still being retried. A backfill puts an award that ran out of retries back in the queue.
+* Fix: a malformed badge list from one provider no longer stops the sync for the other, and very large responses are refused.
+
 = 1.0.1 =
 * Fix: a quiz trigger now awards only when LearnDash records the attempt as passed. In 1.0.0 a failed attempt was awarded when the trigger had no minimum score, or one below the quiz's own pass mark. Backfill already required a pass and is unchanged.
 * The quiz event is now labelled "Quiz passed" on the Triggers screen. Existing quiz triggers keep working without changes.
@@ -177,6 +187,9 @@ Privately, please: use the "Report a vulnerability" form on the plugin's GitHub 
 The pre-release history (0.1.0 to 0.4.0) is in `changelog.txt`.
 
 == Upgrade Notice ==
+
+= 1.0.2 =
+Security release. If an Editor or Author made a page that shows a named learner's badges with the shortcode, make an administrator its author or the badges will no longer appear.
 
 = 1.0.1 =
 Quiz triggers no longer award a badge on a failed attempt. Badges already issued on a failed attempt are not withdrawn automatically; revoke them at your badge provider if needed.

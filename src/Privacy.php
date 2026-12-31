@@ -72,6 +72,10 @@ final class Privacy {
 	/**
 	 * Export the badges awarded to an email address.
 	 *
+	 * Awards belong to an account, not to an address: addresses change hands, and
+	 * the next holder must not receive the previous learner's record. The stored
+	 * address identifies the learner only when their account no longer exists.
+	 *
 	 * @param string $email Email address being exported.
 	 * @param int    $page  Page (unused: the result fits one page).
 	 *
@@ -90,7 +94,8 @@ final class Privacy {
 				"SELECT a.id, a.recipient_email, a.status, a.created_at, a.issued_at, a.revoked, a.expires_on, b.name AS badge_name, b.provider
 				FROM {$awards} a
 				LEFT JOIN {$badges} b ON b.id = a.badge_id
-				WHERE a.user_id = %d OR a.recipient_email = %s
+				WHERE a.user_id = %d
+				OR ( a.recipient_email = %s AND NOT EXISTS ( SELECT 1 FROM {$wpdb->users} u WHERE u.ID = a.user_id ) )
 				ORDER BY a.id ASC",
 				$id,
 				$email
@@ -144,6 +149,8 @@ final class Privacy {
 	/**
 	 * Erase the email from a learner's awards and delete their log rows.
 	 *
+	 * Matches awards the same way export() does.
+	 *
 	 * @param string $email Email address being erased.
 	 * @param int    $page  Page (unused).
 	 *
@@ -159,7 +166,12 @@ final class Privacy {
 
 		$blanked = (int) $wpdb->query(
 			$wpdb->prepare(
-				"UPDATE {$awards} SET recipient_email = '' WHERE ( user_id = %d OR recipient_email = %s ) AND recipient_email <> ''",
+				"UPDATE {$awards} a SET a.recipient_email = ''
+				WHERE a.recipient_email <> ''
+				AND (
+					a.user_id = %d
+					OR ( a.recipient_email = %s AND NOT EXISTS ( SELECT 1 FROM {$wpdb->users} u WHERE u.ID = a.user_id ) )
+				)",
 				$id,
 				$email
 			)

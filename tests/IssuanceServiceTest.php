@@ -75,6 +75,89 @@ final class FakeAwardRepository extends AwardRepository {
 	}
 
 	/**
+	 * Claim an award with no trigger.
+	 *
+	 * @param int    $user_id  Learner.
+	 * @param int    $badge_id Badge id.
+	 * @param string $email    Recipient email.
+	 */
+	public function claim_manual( int $user_id, int $badge_id, string $email ): int {
+		if ( $this->has_badge( $user_id, $badge_id ) ) {
+			return 0;
+		}
+
+		$id                = $this->next_id++;
+		$this->rows[ $id ] = (object) array(
+			'id'              => $id,
+			'user_id'         => $user_id,
+			'badge_id'        => $badge_id,
+			'trigger_id'      => null,
+			'recipient_email' => $email,
+			'status'          => self::STATUS_PENDING,
+			'attempts'        => 0,
+		);
+
+		return $id;
+	}
+
+	/**
+	 * In-memory has_badge().
+	 *
+	 * @param int $user_id  Learner.
+	 * @param int $badge_id Badge id.
+	 */
+	public function has_badge( int $user_id, int $badge_id ): bool {
+		return array() !== $this->live( $user_id, $badge_id );
+	}
+
+	/**
+	 * In-memory has_untriggered_award().
+	 *
+	 * @param int $user_id  Learner.
+	 * @param int $badge_id Badge id.
+	 */
+	public function has_untriggered_award( int $user_id, int $badge_id ): bool {
+		return array() !== array_filter( $this->live( $user_id, $badge_id ), static fn ( object $row ): bool => null === $row->trigger_id );
+	}
+
+	/**
+	 * In-memory revive_abandoned().
+	 *
+	 * @param int    $user_id    Learner.
+	 * @param int    $badge_id   Badge id.
+	 * @param int    $trigger_id Trigger id.
+	 * @param string $email      Recipient email.
+	 */
+	public function revive_abandoned( int $user_id, int $badge_id, int $trigger_id, string $email ): int {
+		foreach ( $this->rows as $id => $row ) {
+			if ( $row->user_id === $user_id && $row->badge_id === $badge_id && $row->trigger_id === $trigger_id && self::STATUS_ABANDONED === $row->status ) {
+				$row->status          = self::STATUS_PENDING;
+				$row->attempts        = 0;
+				$row->recipient_email = $email;
+
+				return $id;
+			}
+		}
+
+		return 0;
+	}
+
+	/**
+	 * A learner's awards of a badge that are not abandoned.
+	 *
+	 * @param int $user_id  Learner.
+	 * @param int $badge_id Badge id.
+	 *
+	 * @return array<int, object>
+	 */
+	private function live( int $user_id, int $badge_id ): array {
+		return array_filter(
+			$this->rows,
+			static fn ( object $row ): bool => $row->user_id === $user_id && $row->badge_id === $badge_id && self::STATUS_ABANDONED !== $row->status
+		);
+	}
+
+	/**
 	 * Find an award.
 	 *
 	 * @param int $id Award id.
@@ -498,5 +581,140 @@ final class IssuanceServiceTest extends TestCase {
 		$award = $this->awards->find( $award_id );
 		$this->assertSame( AwardRepository::STATUS_FAILED, $award->status );
 		$this->assertSame( array(), $transport->requests );
+	}
+
+	public function test_a_completion_after_a_backfill_does_not_issue_the_badge_again(): void {
+		$service = $this->service( new MockTransport() );
+
+		$backfilled = $service->queue_backfill( 7, 3, 11, 'learner@example.test' );
+
+		$this->assertGreaterThan( 0, $backfilled );
+		$this->assertSame( 11, $this->awards->find( $backfilled )->trigger_id, 'A backfilled award belongs to its trigger.' );
+		$this->assertSame( 0, $service->queue( 7, 3, 11, 'learner@example.test' ) );
+		$this->assertCount( 1, obld_test_cron_for( IssuanceService::PROCESS_HOOK ) );
+	}
+
+	public function test_a_completion_after_an_award_with_no_trigger_does_not_issue_the_badge_again(): void {
+		// Made by hand, or backfilled by 1.0.0 / 1.0.1: both stored no trigger.
+		$service = $this->service( new MockTransport() );
+
+		$this->assertGreaterThan( 0, $service->queue_manual( 7, 3, 'learner@example.test' ) );
+		$this->assertSame( 0, $service->queue( 7, 3, 11, 'learner@example.test' ) );
+		$this->assertGreaterThan( 0, $service->queue( 7, 4, 12, 'learner@example.test' ), 'A different badge is unaffected.' );
+	}
+
+	public function test_an_abandoned_hand_award_does_not_block_the_automatic_one(): void {
+		$service = $this->service( new MockTransport() );
+		$manual  = $service->queue_manual( 7, 3, 'learner@example.test' );
+		$this->awards->mark_failed( $manual, 'down', IssuanceService::MAX_ATTEMPTS, true );
+
+		$this->assertGreaterThan( 0, $service->queue( 7, 3, 11, 'learner@example.test' ) );
+	}
+
+	public function test_two_triggers_for_one_badge_still_award_separately(): void {
+		$service = $this->service( new MockTransport() );
+
+		$this->assertGreaterThan( 0, $service->queue( 7, 3, 11, 'learner@example.test' ) );
+		$this->assertGreaterThan( 0, $service->queue( 7, 3, 12, 'learner@example.test' ) );
+	}
+
+	public function test_a_backfill_requeues_an_award_the_retries_gave_up_on(): void {
+		$service  = $this->service( new MockTransport() );
+		$award_id = $this->seed_award( IssuanceService::MAX_ATTEMPTS );
+		$this->awards->mark_failed( $award_id, 'down', IssuanceService::MAX_ATTEMPTS, true );
+
+		$this->assertSame( $award_id, $service->queue_backfill( 7, 3, 11, 'new-address@example.test' ) );
+		$this->assertSame( AwardRepository::STATUS_PENDING, $this->awards->find( $award_id )->status );
+		$this->assertSame( 0, $this->awards->find( $award_id )->attempts );
+		$this->assertSame( 'new-address@example.test', $this->awards->find( $award_id )->recipient_email );
+	}
+
+	public function test_a_backfill_leaves_an_award_that_is_still_being_retried(): void {
+		$service  = $this->service( new MockTransport() );
+		$award_id = $this->seed_award();
+		$this->awards->mark_failed( $award_id, 'down', 2, false );
+
+		$this->assertSame( 0, $service->queue_backfill( 7, 3, 11, 'learner@example.test' ) );
+		$this->assertSame( 0, $service->queue_manual( 7, 3, 'learner@example.test' ), 'Nor may a hand award race the retry.' );
+	}
+
+	/**
+	 * Issue one award whose recipient lookup answers with the given rows.
+	 *
+	 * @param array<int, mixed> $rows Recipient rows.
+	 */
+	private function issue_with_recipients( array $rows ): object {
+		$transport = new MockTransport();
+		$transport->queue_json( 200, array( 'access_token' => 'tok', 'expires_in' => 3600 ) );
+		$transport->queue_json( 200, array( 'success' => true, 'resource_id' => 'EVENT99' ) );
+		$transport->queue_json( 200, array( 'result' => $rows, 'total' => count( $rows ) ) );
+
+		$award_id = $this->seed_award();
+		$this->service( $transport )->process( $award_id );
+
+		return $this->awards->find( $award_id );
+	}
+
+	/**
+	 * Rows that do not belong to the award.
+	 *
+	 * @return array<string, array{0: mixed}>
+	 */
+	public static function foreign_rows(): array {
+		return array(
+			'another email' => array( array( 'email' => 'someone-else@example.test' ) + self::recipient_row() ),
+			'another event' => array( array( 'event_id' => 'OTHER' ) + self::recipient_row() ),
+			'no email'      => array( array( 'email' => null ) + self::recipient_row() ),
+			'email a list'  => array( array( 'email' => array( 'learner@example.test' ) ) + self::recipient_row() ),
+			'not a row'     => array( 'nope' ),
+		);
+	}
+
+	/**
+	 * @dataProvider foreign_rows
+	 *
+	 * @param mixed $row Provider row.
+	 */
+	public function test_another_recipients_links_are_never_stored( mixed $row ): void {
+		$award = $this->issue_with_recipients( array( $row ) );
+
+		$this->assertSame( AwardRepository::STATUS_ISSUED, $award->status, 'The badge was issued regardless.' );
+		$this->assertSame( '', $award->receive_url );
+		$this->assertSame( '', $award->assertion_id );
+		$this->assertSame( '', $award->assertion_json_url );
+	}
+
+	public function test_the_award_picks_its_own_row_whatever_the_order_and_letter_case(): void {
+		$award = $this->issue_with_recipients(
+			array(
+				array( 'email' => 'someone-else@example.test' ) + self::recipient_row( 'wrong' ),
+				array( 'email' => 'Learner@Example.TEST' ) + self::recipient_row( 'right' ),
+			)
+		);
+
+		$this->assertSame( 'https://factory.cancred.ca/badge/receive/right', $award->receive_url );
+	}
+
+	public function test_an_award_with_an_erased_address_matches_only_a_single_recipient_event(): void {
+		foreach ( array( 1 => 'https://factory.cancred.ca/badge/receive/abc', 2 => '' ) as $count => $expected ) {
+			$this->setUp();
+			$award_id = $this->seed_award();
+			$this->awards->rows[ $award_id ]->status = AwardRepository::STATUS_ISSUED;
+			$this->awards->unenriched_rows           = array(
+				(object) array(
+					'id'                => $award_id,
+					'provider_event_id' => 'EVENT99',
+					'recipient_email'   => '',
+					'badge_provider'    => 'cancred',
+				),
+			);
+
+			$transport = new MockTransport();
+			$transport->queue_json( 200, array( 'access_token' => 'tok', 'expires_in' => 3600 ) );
+			$transport->queue_json( 200, array( 'result' => array_fill( 0, $count, self::recipient_row() ), 'total' => $count ) );
+			$this->service( $transport )->sweep();
+
+			$this->assertSame( $expected, $this->awards->find( $award_id )->receive_url );
+		}
 	}
 }

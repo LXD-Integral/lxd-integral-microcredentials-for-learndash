@@ -53,12 +53,14 @@ function obld_test_reset(): void {
 	$GLOBALS['obld_test_actions']    = array();
 	$GLOBALS['obld_test_fired']      = array();
 	$GLOBALS['obld_test_filters']    = array();
-	unset( $GLOBALS['obld_test_current_user'] );
+	$GLOBALS['obld_test_user_caps']  = array();
+	unset( $GLOBALS['obld_test_current_user'], $GLOBALS['obld_test_current_post'], $GLOBALS['obld_test_http'] );
 	\OBLD\PageCache::reset();
 	if ( isset( $GLOBALS['wpdb'] ) && $GLOBALS['wpdb'] instanceof OBLD_Test_Wpdb ) {
 		$GLOBALS['wpdb']->inserts = array();
 		$GLOBALS['wpdb']->queries = array();
 		$GLOBALS['wpdb']->updates = array();
+		$GLOBALS['wpdb']->var_result = null;
 	}
 }
 
@@ -330,8 +332,30 @@ function add_query_arg( string $key, string $value, string $url ): string {
 	return $url . ( str_contains( $url, '?' ) ? '&' : '?' ) . rawurlencode( $key ) . '=' . rawurlencode( $value );
 }
 
-function current_user_can( string $capability ): bool {
+function current_user_can( string $capability, mixed ...$args ): bool {
 	return (bool) $GLOBALS['obld_test_can'];
+}
+
+function shortcode_atts( array $pairs, array $atts, string $shortcode = '' ): array {
+	return array_merge( $pairs, array_intersect_key( $atts, $pairs ) );
+}
+
+function user_can( int $user_id, string $capability ): bool {
+	return in_array( $capability, $GLOBALS['obld_test_user_caps'][ $user_id ] ?? array(), true );
+}
+
+/** Records the request args and answers with $GLOBALS['obld_test_http']['response']. */
+function wp_remote_request( string $url, array $args = array() ): array|WP_Error {
+	$GLOBALS['obld_test_http']['args'] = $args;
+	return $GLOBALS['obld_test_http']['response'];
+}
+
+function wp_remote_retrieve_response_code( array $response ): int {
+	return $response['code'];
+}
+
+function wp_remote_retrieve_body( array $response ): string {
+	return $response['body'];
 }
 
 function check_admin_referer( string $action = '', string $query_arg = '_wpnonce' ): bool {
@@ -362,6 +386,7 @@ class WP_Post {
 	 * @param string $post_type   Post type.
 	 * @param string $post_title  Post title.
 	 * @param string $post_status Post status.
+	 * @param string $post_author Author's user ID (a string, as in WordPress).
 	 */
 	public function __construct(
 		// phpcs:ignore WordPress.NamingConventions.ValidVariableName.PropertyNotSnakeCase -- mirrors WP_Post's real property name.
@@ -369,6 +394,7 @@ class WP_Post {
 		public readonly string $post_type,
 		public readonly string $post_title,
 		public readonly string $post_status = 'publish',
+		public readonly string $post_author = '0',
 	) {
 	}
 }
@@ -415,11 +441,15 @@ function get_posts( array $args = array() ): array {
 }
 
 /**
- * get_post() shim.
+ * get_post() shim. With no ID, the post being rendered.
  *
  * @param int $id Post ID.
  */
 function get_post( int $id = 0 ): ?WP_Post {
+	if ( 0 === $id ) {
+		return $GLOBALS['obld_test_current_post'] ?? null;
+	}
+
 	return $GLOBALS['obld_test_posts'][ $id ] ?? null;
 }
 
@@ -452,6 +482,14 @@ class OBLD_Test_Wpdb {
 	public string $prefix   = 'wp_';
 	public string $options  = 'wp_options';
 	public string $usermeta = 'wp_usermeta';
+	public string $users    = 'wp_users';
+
+	/**
+	 * What get_var() answers.
+	 *
+	 * @var string|null
+	 */
+	public ?string $var_result = null;
 
 	public function get_charset_collate(): string {
 		return 'DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_520_ci';
@@ -519,7 +557,7 @@ class OBLD_Test_Wpdb {
 
 	public function get_var( string $query ): ?string {
 		$this->queries[] = $query;
-		return null;
+		return $this->var_result;
 	}
 
 	public function query( string $query ): int {

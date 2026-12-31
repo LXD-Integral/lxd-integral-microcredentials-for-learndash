@@ -130,7 +130,7 @@ final class BulkIssuer {
 				break;
 			}
 
-			$page = $this->run( (int) $trigger->badge_id, $user_ids );
+			$page = $this->run( (int) $trigger->badge_id, $user_ids, $trigger_id );
 
 			$totals['issued']  += $page['issued'];
 			$totals['skipped'] += $page['skipped'];
@@ -166,12 +166,13 @@ final class BulkIssuer {
 	/**
 	 * Queue one badge for a set of learners and tally the outcome.
 	 *
-	 * @param int             $badge_id Local badge id.
-	 * @param array<int, int> $user_ids Learners.
+	 * @param int             $badge_id   Local badge id.
+	 * @param array<int, int> $user_ids   Learners.
+	 * @param int             $trigger_id Trigger being backfilled, or 0 for awards made by hand.
 	 *
 	 * @return array{issued: int, skipped: int, failed: int, truncated: bool}
 	 */
-	private function run( int $badge_id, array $user_ids ): array {
+	private function run( int $badge_id, array $user_ids, int $trigger_id = 0 ): array {
 		$issued  = 0;
 		$skipped = 0;
 		$failed  = 0;
@@ -197,7 +198,11 @@ final class BulkIssuer {
 			}
 
 			// 0 means "already has this badge" — the skip the PRD asks for.
-			if ( 0 === $this->issuance->queue_manual( $user_id, $badge_id, (string) $user->user_email ) ) {
+			$award_id = $trigger_id > 0
+				? $this->issuance->queue_backfill( $user_id, $badge_id, $trigger_id, (string) $user->user_email )
+				: $this->issuance->queue_manual( $user_id, $badge_id, (string) $user->user_email );
+
+			if ( 0 === $award_id ) {
 				++$skipped;
 				continue;
 			}

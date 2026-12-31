@@ -339,4 +339,37 @@ final class ApiClientTest extends TestCase {
 		$this->assertInstanceOf( \WP_Error::class, $result );
 		$this->assertSame( 'obld_unexpected_response', $result->get_error_code() );
 	}
+
+	/**
+	 * Ask for the badge list and get the given body.
+	 *
+	 * @param string $body Response body.
+	 */
+	private function badge_list_error( string $body ): string {
+		obld_test_reset();
+		$transport = new MockTransport();
+		$transport->queue_json( 200, array( 'access_token' => 'tok', 'expires_in' => 18000 ) );
+		$transport->queue( array( 'code' => 200, 'body' => $body ) );
+
+		$result = $this->client( $transport )->list_badges();
+		$this->assertInstanceOf( \WP_Error::class, $result );
+
+		return $result->get_error_code();
+	}
+
+	public function test_list_badges_rejects_entries_that_are_not_badges(): void {
+		foreach ( array( '1', '"x"', 'true', 'null' ) as $entry ) {
+			$this->assertSame( 'obld_unexpected_response', $this->badge_list_error( '{"result":[{"id":"A"},' . $entry . '],"total":2}' ), $entry );
+		}
+	}
+
+	public function test_a_page_with_more_entries_than_asked_for_is_rejected(): void {
+		$entries = implode( ',', array_fill( 0, 1001, '{"id":"A"}' ) );
+
+		$this->assertSame( 'obld_unexpected_response', $this->badge_list_error( '{"result":[' . $entries . '],"total":1001}' ) );
+	}
+
+	public function test_a_list_larger_than_the_limit_is_rejected(): void {
+		$this->assertSame( 'obld_response_too_large', $this->badge_list_error( str_repeat( ' ', 32 * 1024 * 1024 + 1 ) ) );
+	}
 }
