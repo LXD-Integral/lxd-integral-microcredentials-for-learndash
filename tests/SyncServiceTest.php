@@ -117,6 +117,23 @@ final class SyncServiceTest extends TestCase {
 		$this->assertStringContainsString( 'draft=1', $transport->requests[2]['url'] );
 	}
 
+	public function test_images_on_another_website_are_reported(): void {
+		$this->store->save( Provider::OBF, 'OBF-ID', 'obf-secret' );
+		$page                       = $this->badge_page( array( 'Own', 'Foreign', 'None' ) );
+		$page['result'][0]['image'] = 'https://openbadgefactory.com/a.png';
+		$page['result'][1]['image'] = 'https://evil.example/a.png';
+
+		$transport = new MockTransport();
+		$transport->queue_json( 200, array( 'access_token' => 'tok', 'expires_in' => 18000 ) );
+		$transport->queue_json( 200, $page );
+		$transport->queue_json( 200, $this->badge_page( array() ) );
+
+		$this->sync( $transport );
+
+		$messages = array_map( static fn ( array $insert ): string => (string) $insert[1]['message'], $GLOBALS['wpdb']->inserts );
+		$this->assertCount( 1, preg_grep( '/^1 badge image\(s\) from Open Badge Factory/', $messages ) );
+	}
+
 	public function test_one_provider_failing_does_not_stop_the_other(): void {
 		$this->store->save( Provider::OBF, 'OBF-ID', 'obf-secret' );
 		$this->store->save( Provider::CanCred, 'CC-ID', 'cancred-secret' );

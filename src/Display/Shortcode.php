@@ -17,8 +17,8 @@ defined( 'ABSPATH' ) || exit;
  * The `[user_badges]` shortcode.
  *
  * Attributes (all optional):
- *   user      — user ID; defaults to the logged-in visitor. Naming another
- *               learner works only on content whose author may list users
+ *   user      — user ID; defaults to the logged-in visitor. Another learner
+ *               shows only once an administrator has saved the page
  *   columns   — 1–6, default 3
  *   size      — badge image size in px, 32–256, default 96
  *   show_name — "1"/"0", default on
@@ -35,9 +35,13 @@ final class Shortcode {
 	/**
 	 * Constructor.
 	 *
-	 * @param BadgeList $badge_list Renderer.
+	 * @param BadgeList        $badge_list Renderer.
+	 * @param ShowcaseApproval $approval   Which learners each page may show.
 	 */
-	public function __construct( private readonly BadgeList $badge_list ) {
+	public function __construct(
+		private readonly BadgeList $badge_list,
+		private readonly ShowcaseApproval $approval,
+	) {
 	}
 
 	/**
@@ -79,21 +83,20 @@ final class Shortcode {
 	/**
 	 * Whether the content being rendered may show another learner's badges.
 	 *
-	 * Anyone who can write a draft can type a user ID, so the right to look a
-	 * learner up belongs to the content's author, not to whoever is reading:
-	 * the author must be able to list users (administrators, by default). The
-	 * answer is the same for every visitor, which keeps showcase pages cacheable.
+	 * Only learners an administrator has approved for this page; see
+	 * ShowcaseApproval. The answer is the same for every visitor, which keeps
+	 * showcase pages cacheable.
 	 *
 	 * @param int $user_id Learner named in the shortcode.
 	 */
 	private function may_show( int $user_id ): bool {
 		$post    = get_post();
-		$allowed = $post instanceof \WP_Post && user_can( (int) $post->post_author, 'list_users' );
+		$allowed = $post instanceof \WP_Post && $this->approval->is_approved( $post, $user_id );
 
 		/**
 		 * Filters whether the shortcode may show a named learner's badges.
 		 *
-		 * @param bool          $allowed Whether the content's author may list users.
+		 * @param bool          $allowed Whether an administrator has approved the learner for this content.
 		 * @param int           $user_id Learner named in the shortcode.
 		 * @param \WP_Post|null $post    Content being rendered, if any.
 		 */
@@ -115,7 +118,7 @@ final class Shortcode {
 		PageCache::nocache( 'lxd-integral-microcredentials-for-learndash: editor-only shortcode notice' );
 
 		return '<p class="obld-earned-badges obld-earned-badges--notice">'
-			. esc_html__( 'Another learner’s badges can be shown only on a page whose author is allowed to list users, such as an administrator. Visitors do not see this message.', 'lxd-integral-microcredentials-for-learndash' )
+			. esc_html__( 'This shortcode names another learner. Their badges appear here once an administrator opens this page in the WordPress editor, checks it, and saves it (any small change turns the Save button on). The shortcode must be in the page’s main content. Visitors do not see this message.', 'lxd-integral-microcredentials-for-learndash' )
 			. '</p>';
 	}
 }

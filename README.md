@@ -72,7 +72,7 @@ development dependencies, tests, or build tooling. (Development builds are also 
 
 | Attribute | Default | Notes |
 |---|---|---|
-| `user` | current visitor | User ID to show badges for. Naming another learner works only on a page whose author can list users (administrators, by default); adjust with the `obld_shortcode_may_show_user` filter |
+| `user` | current visitor | User ID to show badges for. Another learner's badges appear only once an administrator has saved the page; adjust with the `obld_shortcode_may_show_user` filter |
 | `columns` | `3` | 1–6 |
 | `size` | `96` | Badge image size in px, 32–256 |
 | `show_name` | `1` | Show the badge name under each image |

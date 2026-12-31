@@ -4,7 +4,7 @@ Tags: open badges, learndash, badges, microcredentials, cancred
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.0.2
+Stable tag: 1.0.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -66,7 +66,7 @@ The block editor script ships as compiled JavaScript in `build/`; its human-read
 4. Go to **Open Badges → Triggers** and add a rule mapping a LearnDash completion to a badge.
 5. Add the **Earned Badges** block, or the `[user_badges]` shortcode, to any page.
 
-The `[user_badges]` shortcode accepts these optional attributes: `user` (user ID, defaults to the current visitor; naming another learner works only on a page whose author can list users, such as an administrator), `columns` (1–6, default 3), `size` (badge image size in px, 32–256, default 96), `show_name` (1/0), `link` (1/0, link each badge image to the provider's badge page), `export` (1/0, "Save & share" link, owner only), `verify` (1/0, "Verify" link).
+The `[user_badges]` shortcode accepts these optional attributes: `user` (user ID, defaults to the current visitor; another learner's badges appear only once an administrator has saved the page), `columns` (1–6, default 3), `size` (badge image size in px, 32–256, default 96), `show_name` (1/0), `link` (1/0, link each badge image to the provider's badge page), `export` (1/0, "Save & share" link, owner only), `verify` (1/0, "Verify" link).
 
 == Frequently Asked Questions ==
 
@@ -112,7 +112,7 @@ No. A quiz trigger awards only when LearnDash records the attempt as passed, usi
 
 = Can I show one learner's badges publicly? =
 
-Yes. The shortcode accepts a `user` attribute. With it, any visitor sees that learner's badge names, images, and Verify links, never the owner's claim link. Without the attribute, the list always shows the signed-in visitor's own badges.
+Yes. The shortcode accepts a `user` attribute. With it, any visitor sees that learner's badge names, images, and Verify links, never the owner's claim link. An administrator approves the learner by opening the page in the WordPress editor and saving it; until then, visitors see nothing there. Without the attribute, the list always shows the signed-in visitor's own badges.
 
 = Are these "real" Open Badges? =
 
@@ -161,6 +161,13 @@ Privately, please: use the "Report a vulnerability" form on the plugin's GitHub 
 
 == Changelog ==
 
+= 1.0.3 =
+This release fixes the findings of a second pass of the independent security review.
+
+* Security: the `[user_badges user="…"]` shortcode shows another learner's badges only once an administrator has saved the page that names them in the WordPress editor. In 1.0.2 the page's author decided, so an Editor could show any learner's badges by adding the shortcode to an administrator's page. Showcase pages that already worked are approved automatically and listed in the Activity Log.
+* Security: badge images and links are shown only when they are HTTPS addresses on the badge provider's own website. Sites that need another address can allow it with the `obld_provider_url_allowed` filter.
+* A shortcode that names a learner from a widget, a theme template or LearnDash's Materials box no longer shows that learner. Put it in a page's main content, or use the `obld_shortcode_may_show_user` filter.
+
 = 1.0.2 =
 This release fixes the findings of an independent security review.
 
@@ -188,8 +195,8 @@ The pre-release history (0.1.0 to 0.4.0) is in `changelog.txt`.
 
 == Upgrade Notice ==
 
-= 1.0.2 =
-Security release. If an Editor or Author made a page that shows a named learner's badges with the shortcode, make an administrator its author or the badges will no longer appear.
+= 1.0.3 =
+Security release. Pages that name a learner in the shortcode now need an administrator's save. Working showcases are approved automatically: check the list in the Activity Log.
 
 = 1.0.1 =
 Quiz triggers no longer award a badge on a failed attempt. Badges already issued on a failed attempt are not withdrawn automatically; revoke them at your badge provider if needed.

@@ -5,6 +5,29 @@ The current release is described in readme.txt. This file keeps the full
 history, including the pre-release builds distributed before the plugin was
 listed in the WordPress plugin directory.
 
+1.0.3 (2026-12-31)
+------------------
+This release fixes the findings of a second pass of the independent security
+review.
+
+* Security: the [user_badges user="..."] shortcode shows another learner's
+  badges only once an administrator (anyone who can list users) has saved the
+  page that names them in the block or classic editor. In 1.0.2 the page's
+  author decided, so an Editor could show any learner's badges by adding the
+  shortcode to an administrator's page, or by making an administrator the
+  author of their own. Saves that do not show
+  the page's content (Quick Edit, Bulk Edit, renaming, duplicating, restoring,
+  scheduled publishing) do not count. The Activity Log records each approval.
+  Showcase pages that already worked are approved automatically and listed in
+  the Activity Log.
+* Security: badge images and links are shown only when they are HTTPS addresses
+  on the badge provider's own website. Sites that need another address can allow
+  it with the obld_provider_url_allowed filter. The Activity Log says when an
+  address was held back.
+* A shortcode that names a learner from a widget, a theme template or
+  LearnDash's Materials box no longer shows that learner. Put it in a page's
+  main content, or use the obld_shortcode_may_show_user filter.
+
 1.0.2 (2026-12-30)
 ------------------
 This release fixes the findings of an independent security review.

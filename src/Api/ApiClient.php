@@ -56,7 +56,7 @@ final class ApiClient {
 	 * @param HttpTransportInterface $transport     HTTP transport.
 	 */
 	public function __construct(
-		private readonly Provider $provider,
+		public readonly Provider $provider,
 		private readonly string $client_id,
 		private readonly string $client_secret,
 		private readonly HttpTransportInterface $transport,
