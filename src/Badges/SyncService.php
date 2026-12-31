@@ -135,6 +135,28 @@ final class SyncService {
 			);
 		}
 
+		$foreign = count(
+			array_filter(
+				array_merge( $published, $drafts ),
+				static function ( array $badge ) use ( $provider ): bool {
+					$image = is_scalar( $badge['image'] ?? null ) ? (string) $badge['image'] : '';
+
+					return '' !== $image && '' === $provider->own_url( $image );
+				}
+			)
+		);
+
+		if ( $foreign > 0 ) {
+			$this->logger->error(
+				sprintf(
+					/* translators: 1: badge count, 2: provider name. */
+					__( '%1$d badge image(s) from %2$s are not on the provider’s own website, so they are not shown.', 'lxd-integral-microcredentials-for-learndash' ),
+					$foreign,
+					$provider->label()
+				)
+			);
+		}
+
 		return $this->result( self::STATUS_SYNCED, '', $count, $stats );
 	}
 

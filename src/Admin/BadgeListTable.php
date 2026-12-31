@@ -81,13 +81,16 @@ final class BadgeListTable extends \WP_List_Table {
 	 * @param object $item Badge row.
 	 */
 	public function column_image( object $item ): string {
-		if ( empty( $item->image_url ) ) {
+		$provider = Provider::tryFrom( (string) $item->provider );
+		$image    = $provider instanceof Provider ? $provider->own_url( (string) $item->image_url ) : '';
+
+		if ( '' === $image ) {
 			return '—';
 		}
 
 		return sprintf(
 			'<img src="%s" alt="%s" width="48" height="48" style="object-fit:contain;" loading="lazy" />',
-			esc_url( $item->image_url ),
+			esc_url( $image ),
 			esc_attr( $item->name )
 		);
 	}

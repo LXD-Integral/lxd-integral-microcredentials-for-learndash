@@ -372,6 +372,21 @@ final class IssuanceServiceTest extends TestCase {
 		$this->assertSame( 'open-badges-for-learndash', $body['api_consumer_id'] );
 	}
 
+	public function test_a_share_link_on_another_website_is_reported_once(): void {
+		$row       = array( 'receive_url' => 'https://evil.example/claim', 'assertion_json_url' => 'https://evil.example/a.json' ) + self::recipient_row();
+		$transport = new MockTransport();
+		$transport->queue_json( 200, array( 'access_token' => 'tok', 'expires_in' => 3600 ) );
+		$transport->queue_json( 200, array( 'success' => true, 'resource_id' => 'EVENT99' ) );
+		$transport->queue_json( 200, array( 'result' => array( $row ), 'total' => 1 ) );
+
+		$award_id = $this->seed_award();
+		$this->service( $transport )->process( $award_id );
+
+		$this->assertSame( AwardRepository::STATUS_ISSUED, $this->awards->find( $award_id )->status );
+		$reports = array_filter( $GLOBALS['wpdb']->inserts, static fn ( array $insert ): bool => str_contains( (string) $insert[1]['message'], 'own website' ) );
+		$this->assertCount( 1, $reports );
+	}
+
 	public function test_successful_issuance_fetches_and_stores_the_export_links(): void {
 		$transport = new MockTransport();
 		$transport->queue_json( 200, array( 'access_token' => 'tok', 'expires_in' => 3600 ) );

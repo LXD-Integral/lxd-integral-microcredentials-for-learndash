@@ -11,6 +11,7 @@ namespace OBLD\Display;
 
 use OBLD\Issuance\AwardRepository;
 use OBLD\PageCache;
+use OBLD\Provider;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -144,7 +145,7 @@ final class BadgeList {
 	 */
 	private function badge_item( object $badge, array $config ): string {
 		$name  = (string) $badge->badge_name;
-		$image = (string) $badge->badge_image_url;
+		$image = $this->provider_url( $badge, 'badge_image_url' );
 
 		if ( '' === $image ) {
 			$media = '<span class="obld-earned-badges__placeholder" aria-hidden="true" style="display:inline-block;width:'
@@ -165,7 +166,7 @@ final class BadgeList {
 				// The provider's credential page (image, description, issuer,
 				// criteria, OpenGraph tags) beats the bare image file whenever
 				// the award has been enriched.
-				$href = $this->credential_page_url( (string) ( $badge->assertion_json_url ?? '' ) );
+				$href = $this->credential_page_url( $this->provider_url( $badge, 'assertion_json_url' ) );
 
 				$media = sprintf(
 					'<a class="obld-earned-badges__link" href="%s" rel="noopener noreferrer" target="_blank">%s</a>',
@@ -269,8 +270,8 @@ final class BadgeList {
 	private function badge_actions( object $badge, array $config ): string {
 		$actions = array();
 
-		$receive_url   = (string) ( $badge->receive_url ?? '' );
-		$assertion_url = (string) ( $badge->assertion_json_url ?? '' );
+		$receive_url   = $this->provider_url( $badge, 'receive_url' );
+		$assertion_url = $this->provider_url( $badge, 'assertion_json_url' );
 		$is_owner      = $config['user_id'] > 0 && get_current_user_id() === $config['user_id'];
 		$in_passport   = ! empty( $badge->in_passport );
 		$expiry        = $this->expiry_timestamp( $badge );
@@ -306,6 +307,18 @@ final class BadgeList {
 
 		return '<span class="obld-earned-badges__actions" style="display:block;margin-top:.35rem;font-size:.85em;">'
 			. implode( '<span aria-hidden="true"> · </span>', $actions ) . '</span>';
+	}
+
+	/**
+	 * A stored provider address, or '' when it is not on the provider's own host.
+	 *
+	 * @param object $badge Award row joined to its badge.
+	 * @param string $field Row field holding the address.
+	 */
+	private function provider_url( object $badge, string $field ): string {
+		$provider = Provider::tryFrom( (string) ( $badge->badge_provider ?? '' ) );
+
+		return $provider instanceof Provider ? $provider->own_url( (string) ( $badge->$field ?? '' ) ) : '';
 	}
 
 	/**

@@ -9,6 +9,8 @@ declare( strict_types=1 );
 
 namespace OBLD;
 
+use OBLD\Display\ShowcaseApproval;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -37,6 +39,11 @@ final class Schema {
 	 * Activation hook: create/upgrade tables and record the schema version.
 	 */
 	public static function activate(): void {
+		if ( false === get_option( self::VERSION_OPTION ) ) {
+			// First install: no showcase predates the approval rule.
+			update_option( ShowcaseApproval::MIGRATED_OPTION, '1' );
+		}
+
 		self::create_tables();
 		update_option( self::VERSION_OPTION, self::VERSION );
 	}

@@ -108,11 +108,12 @@ final class TriggerListTable extends \WP_List_Table {
 		} else {
 			$provider = Provider::tryFrom( (string) $item->badge_provider );
 			$image    = '';
+			$url      = $provider instanceof Provider ? $provider->own_url( (string) $item->badge_image_url ) : '';
 
-			if ( ! empty( $item->badge_image_url ) ) {
+			if ( '' !== $url ) {
 				$image = sprintf(
 					'<img src="%s" alt="" width="32" height="32" style="object-fit:contain;vertical-align:middle;margin-right:8px;" loading="lazy" />',
-					esc_url( (string) $item->badge_image_url )
+					esc_url( $url )
 				);
 			}
 

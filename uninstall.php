@@ -33,5 +33,8 @@ foreach ( array( 'badges', 'triggers', 'awards', 'logs' ) as $obld_table ) {
 // Options and transients (all plugin state is prefixed obld_).
 $wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'obld\\_%' OR option_name LIKE '\\_transient\\_obld\\_%' OR option_name LIKE '\\_transient\\_timeout\\_obld\\_%'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 
+// Showcase approvals.
+$wpdb->query( "DELETE FROM {$wpdb->postmeta} WHERE meta_key LIKE '\\_obld\\_%'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+
 // Per-user notice-dismissal state.
 $wpdb->query( "DELETE FROM {$wpdb->usermeta} WHERE meta_key LIKE 'obld\\_%'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery

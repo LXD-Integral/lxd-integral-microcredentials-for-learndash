@@ -95,11 +95,26 @@ any visitor sees that learner's badges — names, images, and Verify links, neve
 claim link. Without the attribute, the list always shows the currently signed-in visitor's
 own badges.
 
-The page's author must be allowed to list the site's users, which by default means an
-administrator. On anyone else's page the shortcode shows nothing to visitors, and tells people
-who can edit the page why. If an Editor or Author made your showcase page, change its author to
-an administrator, or have a developer widen the rule with the `obld_shortcode_may_show_user`
-filter.
+An administrator has to approve each learner on each page, and does it by saving the page. (An
+administrator here is anyone allowed to list the site's users.) If an Editor or Author adds a
+learner to a page, visitors see nothing there, and people who can edit the page see a message
+saying why. To approve it, an administrator opens the page in the WordPress editor, checks which
+learners it names, and saves it; if the Save button is greyed out, any small change turns it on.
+
+Only a save in the WordPress editor (block or classic) counts. Anything that saves a page without
+showing its content does not: Quick Edit, Bulk Edit, renaming, duplicating or cloning, restoring
+from the trash, scheduled publishing, or a script. Nor does saving in a page builder's own editor.
+The Activity Log records each approval and who gave it.
+
+The shortcode has to be in the page's main content, where the editor shows it: one inside a hidden
+block or a link's title is not approved. If it is in a synced pattern, an administrator saves the
+pattern first and then each page that uses it. In a widget, a theme template, LearnDash's
+Materials box, or content a page builder stores elsewhere, a named learner is not shown unless a
+developer allows it with the `obld_shortcode_may_show_user` filter.
+
+Showcase pages that already worked before version 1.0.3 are approved automatically when the
+plugin updates. **Open Badges → Activity Log** lists them, so you can check that they show only
+the learners you intend.
 
 ### What does a learner see before they've earned anything?
 

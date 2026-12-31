@@ -54,6 +54,8 @@ function obld_test_reset(): void {
 	$GLOBALS['obld_test_fired']      = array();
 	$GLOBALS['obld_test_filters']    = array();
 	$GLOBALS['obld_test_user_caps']  = array();
+	$GLOBALS['obld_test_post_meta']  = array();
+	$_POST                           = array();
 	unset( $GLOBALS['obld_test_current_user'], $GLOBALS['obld_test_current_post'], $GLOBALS['obld_test_http'] );
 	\OBLD\PageCache::reset();
 	if ( isset( $GLOBALS['wpdb'] ) && $GLOBALS['wpdb'] instanceof OBLD_Test_Wpdb ) {
@@ -387,6 +389,7 @@ class WP_Post {
 	 * @param string $post_title  Post title.
 	 * @param string $post_status Post status.
 	 * @param string $post_author Author's user ID (a string, as in WordPress).
+	 * @param string $post_content Content.
 	 */
 	public function __construct(
 		// phpcs:ignore WordPress.NamingConventions.ValidVariableName.PropertyNotSnakeCase -- mirrors WP_Post's real property name.
@@ -395,6 +398,7 @@ class WP_Post {
 		public readonly string $post_title,
 		public readonly string $post_status = 'publish',
 		public readonly string $post_author = '0',
+		public readonly string $post_content = '',
 	) {
 	}
 }
@@ -453,6 +457,105 @@ function get_post( int $id = 0 ): ?WP_Post {
 	return $GLOBALS['obld_test_posts'][ $id ] ?? null;
 }
 
+function get_post_type( int $id ): string|false {
+	return isset( $GLOBALS['obld_test_posts'][ $id ] ) ? $GLOBALS['obld_test_posts'][ $id ]->post_type : false;
+}
+
+function get_post_meta( int $post_id, string $key, bool $single = false ): mixed {
+	return $GLOBALS['obld_test_post_meta'][ $post_id ][ $key ] ?? '';
+}
+
+function update_post_meta( int $post_id, string $key, mixed $value ): bool {
+	$GLOBALS['obld_test_post_meta'][ $post_id ][ $key ] = $value;
+	return true;
+}
+
+function delete_post_meta( int $post_id, string $key ): bool {
+	unset( $GLOBALS['obld_test_post_meta'][ $post_id ][ $key ] );
+	return true;
+}
+
+function wp_verify_nonce( string $nonce, string $action ): int|false {
+	return 'nonce-' . $action === $nonce ? 1 : false;
+}
+
+function wp_get_current_user(): object {
+	return (object) array( 'user_login' => 'admin' );
+}
+
+/**
+ * Minimal WP_REST_Request stand-in.
+ */
+class WP_REST_Request {
+
+	/**
+	 * Constructor.
+	 *
+	 * @param array<string, mixed> $params Parameters sent.
+	 */
+	public function __construct( private readonly array $params = array() ) {
+	}
+
+	public function has_param( string $key ): bool {
+		return array_key_exists( $key, $this->params );
+	}
+}
+
+/** WordPress's own pattern, for one tag. The real one is exercised on the dev site. */
+function get_shortcode_regex( array $tags ): string {
+	return '\\[(\\[?)(' . implode( '|', $tags ) . ')(?![\\w-])([^\\]\\/]*(?:\\/(?!\\])[^\\]\\/]*)*?)(?:(\\/)\\]|\\](?:([^\\[]*+(?:\\[(?!\\/\\2\\])[^\\[]*+)*+)\\[\\/\\2\\])?)(\\]?)';
+}
+
+function wp_strip_all_tags( string $text ): string {
+	return trim( strip_tags( (string) preg_replace( '@<(script|style)[^>]*?>.*?</\\1>@si', '', $text ) ) );
+}
+
+/** Block parser good enough for the tests; the real one is exercised on the dev site. */
+function parse_blocks( string $content ): array {
+	$root  = array( 'innerBlocks' => array(), 'innerContent' => array() );
+	$stack = array( $root );
+	$parts = preg_split( '/(<!--\s+\/?wp:.*?-->)/s', $content, -1, PREG_SPLIT_DELIM_CAPTURE );
+
+	foreach ( $parts as $i => $part ) {
+		$top = count( $stack ) - 1;
+
+		if ( 0 === $i % 2 ) {
+			$stack[ $top ]['innerContent'][] = $part;
+			continue;
+		}
+
+		if ( ! str_contains( $part, '/wp:' ) ) {
+			preg_match( '/wp:(\S+)\s+(\{.*\})?\s*(\/)?-->$/s', $part, $m );
+			$stack[] = array(
+				'blockName'    => 'core/' . $m[1],
+				'attrs'        => json_decode( $m[2] ?? '', true ) ?? array(),
+				'innerBlocks'  => array(),
+				'innerContent' => array(),
+			);
+			if ( empty( $m[3] ) ) {
+				continue;
+			}
+		}
+
+		$block = array_pop( $stack );
+		$top   = count( $stack ) - 1;
+		$stack[ $top ]['innerBlocks'][]  = $block;
+		$stack[ $top ]['innerContent'][] = null;
+	}
+
+	return array( array( 'blockName' => null, 'attrs' => array() ) + $stack[0] );
+}
+
+/** Quoted and bare name=value pairs. */
+function shortcode_parse_atts( string $text ): array {
+	preg_match_all( '/([\w-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\']+))/', $text, $matches, PREG_SET_ORDER );
+	$atts = array();
+	foreach ( $matches as $m ) {
+		$atts[ strtolower( $m[1] ) ] = end( $m );
+	}
+	return $atts;
+}
+
 /**
  * Thrown in place of wp_die().
  */
@@ -483,6 +586,7 @@ class OBLD_Test_Wpdb {
 	public string $options  = 'wp_options';
 	public string $usermeta = 'wp_usermeta';
 	public string $users    = 'wp_users';
+	public string $posts    = 'wp_posts';
 
 	/**
 	 * What get_var() answers.
@@ -550,9 +654,25 @@ class OBLD_Test_Wpdb {
 		return null;
 	}
 
+	/** Answers a content search on the posts table from obld_test_posts; anything else is empty. */
 	public function get_col( string $query ): array {
 		$this->queries[] = $query;
-		return array();
+
+		if ( ! preg_match( "/FROM wp_posts WHERE post_type <> 'revision' AND post_content LIKE '%(.*)%'$/", $query, $m ) ) {
+			return array();
+		}
+
+		$text  = stripslashes( stripslashes( $m[1] ) );
+		$found = array_filter(
+			$GLOBALS['obld_test_posts'],
+			static fn ( WP_Post $post ): bool => 'revision' !== $post->post_type && str_contains( $post->post_content, $text )
+		);
+
+		return array_map( static fn ( WP_Post $post ): string => (string) $post->ID, array_values( $found ) );
+	}
+
+	public function esc_like( string $text ): string {
+		return addcslashes( $text, '_%\\' );
 	}
 
 	public function get_var( string $query ): ?string {

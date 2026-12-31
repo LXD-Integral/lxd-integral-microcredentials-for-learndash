@@ -74,7 +74,7 @@ final class BadgeListTest extends TestCase {
 	 * @param string $name  Badge name.
 	 * @param string $image Image URL.
 	 */
-	private function badge( string $name = 'Test Badge', string $image = 'https://example.test/b.png' ): object {
+	private function badge( string $name = 'Test Badge', string $image = 'https://factory.cancred.ca/b.png' ): object {
 		return (object) array(
 			'id'                => 1,
 			'issued_at'         => '2026-08-01 12:00:00',
@@ -210,7 +210,7 @@ final class BadgeListTest extends TestCase {
 
 		$html = $this->list->render( array( 'user' => 7, 'link' => '1' ) );
 
-		$this->assertStringContainsString( '<a class="obld-earned-badges__link" href="https://example.test/b.png"', $html );
+		$this->assertStringContainsString( '<a class="obld-earned-badges__link" href="https://factory.cancred.ca/b.png"', $html );
 	}
 
 	public function test_shortcode_string_booleans_are_understood(): void {
@@ -475,5 +475,22 @@ final class BadgeListTest extends TestCase {
 		$html = $this->list->render( array( 'user' => 7 ) );
 
 		$this->assertStringNotContainsString( '<script>', $html );
+	}
+
+	public function test_addresses_on_another_website_are_not_shown(): void {
+		$GLOBALS['obld_test_current_user'] = 7;
+		$badge                             = $this->enriched_badge();
+		$badge->badge_image_url            = 'https://evil.example/pixel.png';
+		$badge->receive_url                = 'https://evil.example/claim';
+		$badge->assertion_json_url         = 'https://evil.example/a.json';
+		$this->awards->rows                = array( $badge );
+
+		$html = $this->list->render( array( 'user' => 7, 'link' => '1' ) );
+
+		$this->assertStringContainsString( 'Test Badge', $html );
+		$this->assertStringContainsString( 'obld-earned-badges__placeholder', $html );
+		$this->assertStringNotContainsString( 'evil.example', $html );
+		$this->assertStringNotContainsString( 'Verify', $html );
+		$this->assertStringNotContainsString( 'Save &amp; share', $html );
 	}
 }

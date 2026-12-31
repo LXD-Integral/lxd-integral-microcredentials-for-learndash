@@ -364,12 +364,25 @@ class IssuanceService {
 			);
 		}
 
-		$this->awards->record_assertion(
-			$award_id,
-			self::text( $row, 'assertion_id' ),
-			self::text( $row, 'receive_url' ),
-			self::text( $row, 'assertion_json_url' )
-		);
+		$receive_url   = self::text( $row, 'receive_url' );
+		$assertion_url = self::text( $row, 'assertion_json_url' );
+
+		foreach ( array( $receive_url, $assertion_url ) as $url ) {
+			if ( '' !== $url && '' === $client->provider->own_url( $url ) ) {
+				$this->logger->error(
+					sprintf(
+						/* translators: 1: provider name, 2: the provider's ID for the issuing event. */
+						__( 'The badge was issued, but a share link from %1$s is not on the provider’s own website, so it is not shown (issuing event %2$s).', 'lxd-integral-microcredentials-for-learndash' ),
+						$client->provider->label(),
+						$event_id
+					)
+				);
+				break;
+			}
+		}
+
+		// Stored as received; every screen checks the address before showing it.
+		$this->awards->record_assertion( $award_id, self::text( $row, 'assertion_id' ), $receive_url, $assertion_url );
 
 		// Cached lists rendered between issuance and (sweep) enrichment show
 		// the badge without its links.

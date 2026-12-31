@@ -23,6 +23,7 @@ use OBLD\Credentials\CredentialStore;
 use OBLD\Display\BadgeList;
 use OBLD\Display\Block;
 use OBLD\Display\Shortcode;
+use OBLD\Display\ShowcaseApproval;
 use OBLD\Health\Notices;
 use OBLD\Issuance\AwardRepository;
 use OBLD\Issuance\BulkIssuer;
@@ -163,7 +164,10 @@ final class Plugin {
 		// Display is front-end *and* editor: the block's server-side render runs
 		// through the REST API, so it must be registered outside is_admin() too.
 		$badge_list = new BadgeList( $this->awards );
-		( new Shortcode( $badge_list ) )->register();
+		// Approvals too: the block editor saves pages through the REST API.
+		$approval = new ShowcaseApproval( $this->logger );
+		$approval->register();
+		( new Shortcode( $badge_list, $approval ) )->register();
 		( new Block( $badge_list ) )->register();
 
 		if ( ! is_admin() ) {
