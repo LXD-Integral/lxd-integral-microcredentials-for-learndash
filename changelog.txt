@@ -5,6 +5,31 @@ The current release is described in readme.txt. This file keeps the full
 history, including the pre-release builds distributed before the plugin was
 listed in the WordPress plugin directory.
 
+1.0.2 (2026-12-30)
+------------------
+This release fixes the findings of an independent security review.
+
+* Security: the [user_badges user="..."] shortcode shows another learner's
+  badges only on a page whose author can list users (administrators, by
+  default). Before, a Contributor could look up any learner's badges. Learners
+  still see their own badges everywhere, and the Earned Badges block is
+  unchanged. Sites can adjust the rule with the obld_shortcode_may_show_user
+  filter.
+* Security: personal data requests match awards by account. The stored email
+  address is used only for awards whose account was deleted, so someone who
+  takes over an address no longer receives the previous learner's record.
+* Security: a badge's share and verify links are stored only when the
+  provider's answer matches the award's event and recipient.
+* Fix: a learner awarded by a backfill or by hand is no longer issued the same
+  badge again when they next complete the item. Backfilled awards are now
+  stored against their trigger and count in its "Times fired".
+* Fix: a hand award or a backfill skips a learner whose earlier attempt at the
+  same badge is still being retried. A backfill puts an award that ran out of
+  retries back in the queue.
+* Fix: a malformed badge list from one provider no longer stops the sync for
+  the other. A single response over 10 MB, a list over 32 MB, or a page with
+  more entries than were asked for is refused.
+
 1.0.1 (2026-11-16)
 ------------------
 * Fix: a quiz trigger now awards only when LearnDash records the attempt as

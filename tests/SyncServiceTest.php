@@ -137,4 +137,23 @@ final class SyncServiceTest extends TestCase {
 		$this->assertSame( 1, $summary['cancred']['count'] );
 		$this->assertArrayNotHasKey( 'obf', $this->repo->stored );
 	}
+
+	public function test_a_malformed_badge_list_fails_that_provider_only(): void {
+		$this->store->save( Provider::OBF, 'OBF-ID', 'obf-secret' );
+		$this->store->save( Provider::CanCred, 'CC-ID', 'cancred-secret' );
+
+		$transport = new MockTransport();
+		$transport->queue_json( 200, array( 'access_token' => 'obf-tok', 'expires_in' => 18000 ) );
+		$transport->queue_json( 200, array( 'result' => array( 1 ), 'total' => 1 ) );
+		$transport->queue_json( 200, array( 'access_token' => 'cc-tok', 'expires_in' => 18000 ) );
+		$transport->queue_json( 200, $this->badge_page( array( 'Good' ) ) );
+		$transport->queue_json( 200, $this->badge_page( array() ) );
+
+		$summary = $this->sync( $transport );
+
+		$this->assertSame( SyncService::STATUS_FAILED, $summary['obf']['status'] );
+		$this->assertSame( SyncService::STATUS_SYNCED, $summary['cancred']['status'] );
+		$this->assertArrayNotHasKey( 'obf', $this->repo->stored, 'Stored badges must survive a bad answer.' );
+		$this->assertSame( $summary, get_option( SyncService::LAST_SYNC_OPTION ) );
+	}
 }

@@ -100,12 +100,21 @@ class IssuanceService {
 	 * this trigger (the duplicate is the expected case, not an error, so it is
 	 * not logged as one).
 	 *
+	 * Also 0 when the learner holds the badge through an award with no trigger:
+	 * one made by hand, or a backfill run before 1.0.2. The unique index cannot
+	 * see those rows, so completing the item again would issue a second
+	 * credential for the same achievement.
+	 *
 	 * @param int    $user_id    Learner.
 	 * @param int    $badge_id   Local badge id.
 	 * @param int    $trigger_id Trigger id.
 	 * @param string $email      Recipient email.
 	 */
 	public function queue( int $user_id, int $badge_id, int $trigger_id, string $email ): int {
+		if ( $this->awards->has_untriggered_award( $user_id, $badge_id ) ) {
+			return 0;
+		}
+
 		$award_id = $this->awards->claim( $user_id, $badge_id, $trigger_id, $email );
 
 		if ( 0 === $award_id ) {
@@ -120,9 +129,42 @@ class IssuanceService {
 	}
 
 	/**
-	 * Queue an award with no trigger behind it (manual issuance, or a backfill
-	 * the admin ran by hand). Returns the award id, or 0 when the learner
-	 * already holds this badge.
+	 * Queue an award for a learner found by a trigger's backfill.
+	 *
+	 * The award is stored against the trigger, so a later live completion of the
+	 * same item collides with it instead of issuing the badge again. Returns the
+	 * award id, or 0 when the learner already holds this badge or has an award
+	 * for this trigger still being retried. An award the retries gave up on is
+	 * put back in the queue, which is how an admin recovers from an outage.
+	 *
+	 * @param int    $user_id    Learner.
+	 * @param int    $badge_id   Local badge id.
+	 * @param int    $trigger_id Trigger being backfilled.
+	 * @param string $email      Recipient email.
+	 */
+	public function queue_backfill( int $user_id, int $badge_id, int $trigger_id, string $email ): int {
+		if ( $this->awards->has_badge( $user_id, $badge_id ) ) {
+			return 0;
+		}
+
+		$award_id = $this->awards->claim( $user_id, $badge_id, $trigger_id, $email );
+
+		if ( 0 === $award_id ) {
+			$award_id = $this->awards->revive_abandoned( $user_id, $badge_id, $trigger_id, $email );
+		}
+
+		if ( 0 === $award_id ) {
+			return 0;
+		}
+
+		wp_schedule_single_event( time(), self::PROCESS_HOOK, array( $award_id ) );
+
+		return $award_id;
+	}
+
+	/**
+	 * Queue an award with no trigger behind it (issued by hand). Returns the
+	 * award id, or 0 when the learner already holds this badge.
 	 *
 	 * Same background path as queue(): the API call, retry, and logging are
 	 * shared, so a manual run behaves exactly like an automatic one.
@@ -309,18 +351,79 @@ class IssuanceService {
 			return;
 		}
 
-		$row = $recipients[0] ?? array();
+		$row = self::matching_recipient( $recipients, $event_id, $email );
+
+		if ( array() === $row && array() !== $recipients ) {
+			// Logged once: the empty links stored below stop the sweep asking.
+			$this->logger->error(
+				sprintf(
+					/* translators: %s: the provider's ID for the issuing event. */
+					__( 'The badge was issued, but the share links the provider returned do not match its recipient, so they were not used (issuing event %s).', 'lxd-integral-microcredentials-for-learndash' ),
+					$event_id
+				)
+			);
+		}
 
 		$this->awards->record_assertion(
 			$award_id,
-			is_array( $row ) ? (string) ( $row['assertion_id'] ?? '' ) : '',
-			is_array( $row ) ? (string) ( $row['receive_url'] ?? '' ) : '',
-			is_array( $row ) ? (string) ( $row['assertion_json_url'] ?? '' ) : ''
+			self::text( $row, 'assertion_id' ),
+			self::text( $row, 'receive_url' ),
+			self::text( $row, 'assertion_json_url' )
 		);
 
 		// Cached lists rendered between issuance and (sweep) enrichment show
 		// the badge without its links.
 		PageCache::purge();
+	}
+
+	/**
+	 * The recipient row that belongs to an award, or an empty array.
+	 *
+	 * The request already filters by event and email, but receive_url is a claim
+	 * link: stored against the wrong award it would hand one learner another
+	 * person's badge. So the answer is checked, not trusted. An award whose
+	 * address was erased is matched on its event, and only when that event has a
+	 * single recipient.
+	 *
+	 * @param array<int|string, mixed> $recipients Rows from the provider.
+	 * @param string                   $event_id   Provider issuing-event id.
+	 * @param string                   $email      Recipient email ('' once erased).
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function matching_recipient( array $recipients, string $event_id, string $email ): array {
+		$email   = strtolower( trim( $email ) );
+		$matches = array();
+
+		foreach ( $recipients as $row ) {
+			if ( ! is_array( $row ) || self::text( $row, 'event_id' ) !== $event_id ) {
+				continue;
+			}
+
+			if ( '' !== $email && strtolower( trim( self::text( $row, 'email' ) ) ) !== $email ) {
+				continue;
+			}
+
+			$matches[] = $row;
+		}
+
+		if ( '' === $email && count( $matches ) > 1 ) {
+			return array();
+		}
+
+		return $matches[0] ?? array();
+	}
+
+	/**
+	 * One field of a provider row as text; '' when absent or not a scalar.
+	 *
+	 * @param array<string, mixed> $row Provider row.
+	 * @param string               $key Field name.
+	 */
+	private static function text( array $row, string $key ): string {
+		$value = $row[ $key ] ?? '';
+
+		return is_scalar( $value ) ? (string) $value : '';
 	}
 
 	/**

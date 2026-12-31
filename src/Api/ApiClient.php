@@ -37,6 +37,17 @@ final class ApiClient {
 	public const API_CONSUMER_ID = 'open-badges-for-learndash';
 
 	/**
+	 * Entries asked for per list page (the API's own maximum).
+	 */
+	private const PAGE_SIZE = 1000;
+
+	/**
+	 * Most data accepted for one list, over all its pages, in bytes. An entry is
+	 * under 1 KB, so this leaves room for the full 30-page cap.
+	 */
+	private const MAX_LIST_BYTES = 32 * 1024 * 1024;
+
+	/**
 	 * Constructor: pure wiring, no I/O.
 	 *
 	 * @param Provider               $provider      Which provider this client talks to.
@@ -105,29 +116,24 @@ final class ApiClient {
 	 * @return array<int, array<string, mixed>>|WP_Error Raw badge arrays as returned by the API.
 	 */
 	public function list_badges( bool $drafts = false ): array|WP_Error {
-		$badges   = array();
-		$per_page = 1000;
-		$offset   = 0;
+		$badges = $this->paged_list(
+			'/v2/badge/' . rawurlencode( $this->client_id ),
+			array( 'draft' => $drafts ? '1' : '0' ),
+			sprintf(
+				/* translators: %s: provider name. */
+				__( '%s returned an unexpected badge-list format.', 'lxd-integral-microcredentials-for-learndash' ),
+				$this->provider->label()
+			)
+		);
 
-		// Hard page cap: 30 pages = 30k badges, far beyond any real tenant.
-		for ( $page = 0; $page < 30; $page++ ) {
-			$query = http_build_query(
-				array(
-					'draft'  => $drafts ? '1' : '0',
-					'limit'  => $per_page,
-					'offset' => $offset,
-				)
-			);
+		if ( is_wp_error( $badges ) ) {
+			return $badges;
+		}
 
-			$result = $this->request_authed( 'GET', '/v2/badge/' . rawurlencode( $this->client_id ) . '?' . $query );
-
-			if ( is_wp_error( $result ) ) {
-				return $result;
-			}
-
-			$data = json_decode( $result['body'], true );
-
-			if ( ! is_array( $data ) || ! isset( $data['result'] ) || ! is_array( $data['result'] ) ) {
+		// One bad entry fails the whole list. Skipping it would look like a badge
+		// that vanished at the provider, and the sync would delete it here.
+		foreach ( $badges as $badge ) {
+			if ( ! is_array( $badge ) ) {
 				return new WP_Error(
 					'obld_unexpected_response',
 					sprintf(
@@ -137,15 +143,6 @@ final class ApiClient {
 					)
 				);
 			}
-
-			$badges = array_merge( $badges, $data['result'] );
-			$total  = (int) ( $data['total'] ?? count( $badges ) );
-
-			if ( 0 === count( $data['result'] ) || count( $badges ) >= $total ) {
-				break;
-			}
-
-			$offset += $per_page;
 		}
 
 		return $badges;
@@ -272,50 +269,82 @@ final class ApiClient {
 	 * @return array<int, array<string, mixed>>|WP_Error Raw recipient arrays as returned by the API.
 	 */
 	public function list_recipients(): array|WP_Error {
-		$rows     = array();
-		$per_page = 1000;
-		$offset   = 0;
+		return $this->paged_list(
+			'/v2/event/' . rawurlencode( $this->client_id ) . '/recipient',
+			array( 'api_consumer_id' => self::API_CONSUMER_ID ),
+			sprintf(
+				/* translators: %s: provider name. */
+				__( '%s returned an unexpected recipient-list format.', 'lxd-integral-microcredentials-for-learndash' ),
+				$this->provider->label()
+			)
+		);
+	}
 
-		// Same hard page cap as list_badges(): 30k recipient rows.
+	/**
+	 * Read a v2 list endpoint page by page until its reported total is reached.
+	 *
+	 * Everything read here is held in memory, so the provider's answer is bounded:
+	 * a page may not hold more entries than were asked for, and the pages together
+	 * may not exceed MAX_LIST_BYTES. (The transport bounds each response.)
+	 *
+	 * @param string                $path       Path beginning with /v2/, without a query.
+	 * @param array<string, string> $filters    Query filters.
+	 * @param string                $unexpected Message for an answer that is not a list.
+	 *
+	 * @return array<int, mixed>|WP_Error Entries as returned by the API.
+	 */
+	private function paged_list( string $path, array $filters, string $unexpected ): array|WP_Error {
+		$rows   = array();
+		$bytes  = 0;
+		$offset = 0;
+
+		// Hard page cap: 30 pages = 30k entries, far beyond any real tenant.
 		for ( $page = 0; $page < 30; $page++ ) {
 			$query = http_build_query(
-				array(
-					'api_consumer_id' => self::API_CONSUMER_ID,
-					'limit'           => $per_page,
-					'offset'          => $offset,
+				$filters + array(
+					'limit'  => self::PAGE_SIZE,
+					'offset' => $offset,
 				)
 			);
 
-			$result = $this->request_authed(
-				'GET',
-				'/v2/event/' . rawurlencode( $this->client_id ) . '/recipient?' . $query
-			);
+			$result = $this->request_authed( 'GET', $path . '?' . $query );
 
 			if ( is_wp_error( $result ) ) {
 				return $result;
 			}
 
-			$data = json_decode( $result['body'], true );
+			$bytes += strlen( $result['body'] );
 
-			if ( ! is_array( $data ) || ! isset( $data['result'] ) || ! is_array( $data['result'] ) ) {
+			if ( $bytes > self::MAX_LIST_BYTES ) {
 				return new WP_Error(
-					'obld_unexpected_response',
+					'obld_response_too_large',
 					sprintf(
 						/* translators: %s: provider name. */
-						__( '%s returned an unexpected recipient-list format.', 'lxd-integral-microcredentials-for-learndash' ),
+						__( '%s returned more data than the plugin accepts.', 'lxd-integral-microcredentials-for-learndash' ),
 						$this->provider->label()
 					)
 				);
 			}
 
-			$rows  = array_merge( $rows, $data['result'] );
+			$data = json_decode( $result['body'], true );
+
+			if (
+				! is_array( $data )
+				|| ! isset( $data['result'] )
+				|| ! is_array( $data['result'] )
+				|| count( $data['result'] ) > self::PAGE_SIZE
+			) {
+				return new WP_Error( 'obld_unexpected_response', $unexpected );
+			}
+
+			$rows  = array_merge( $rows, array_values( $data['result'] ) );
 			$total = (int) ( $data['total'] ?? count( $rows ) );
 
 			if ( 0 === count( $data['result'] ) || count( $rows ) >= $total ) {
 				break;
 			}
 
-			$offset += $per_page;
+			$offset += self::PAGE_SIZE;
 		}
 
 		return $rows;

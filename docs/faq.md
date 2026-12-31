@@ -95,6 +95,12 @@ any visitor sees that learner's badges — names, images, and Verify links, neve
 claim link. Without the attribute, the list always shows the currently signed-in visitor's
 own badges.
 
+The page's author must be allowed to list the site's users, which by default means an
+administrator. On anyone else's page the shortcode shows nothing to visitors, and tells people
+who can edit the page why. If an Editor or Author made your showcase page, change its author to
+an administrator, or have a developer widen the rule with the `obld_shortcode_may_show_user`
+filter.
+
 ### What does a learner see before they've earned anything?
 
 Their badge page explains that badges are awarded automatically as they complete courses,

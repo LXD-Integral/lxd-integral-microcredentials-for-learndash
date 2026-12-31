@@ -34,7 +34,7 @@ final class FakeManualIssuanceService extends IssuanceService {
 	/**
 	 * Queued awards.
 	 *
-	 * @var array<int, array{user_id: int, badge_id: int, email: string}>
+	 * @var array<int, array{user_id: int, badge_id: int, email: string, trigger_id?: int}>
 	 */
 	public array $queued = array();
 
@@ -57,6 +57,24 @@ final class FakeManualIssuanceService extends IssuanceService {
 		);
 
 		return count( $this->queued );
+	}
+
+	/**
+	 * Record a backfill queue attempt.
+	 *
+	 * @param int    $user_id    Learner.
+	 * @param int    $badge_id   Badge id.
+	 * @param int    $trigger_id Trigger id.
+	 * @param string $email      Recipient email.
+	 */
+	public function queue_backfill( int $user_id, int $badge_id, int $trigger_id, string $email ): int {
+		$queued = $this->queue_manual( $user_id, $badge_id, $email );
+
+		if ( $queued > 0 ) {
+			$this->queued[ $queued - 1 ]['trigger_id'] = $trigger_id;
+		}
+
+		return $queued;
 	}
 }
 
@@ -296,5 +314,16 @@ final class BulkIssuerTest extends TestCase {
 		$result = $this->issuer->backfill( 1 );
 
 		$this->assertInstanceOf( \WP_Error::class, $result );
+	}
+
+	public function test_a_backfilled_award_carries_its_trigger_and_a_hand_award_does_not(): void {
+		$this->triggers->row      = $this->trigger();
+		$this->completions->users = array( 2 );
+
+		$this->issuer->backfill( 1 );
+		$this->issuer->issue_manually( 5, array( 3 ), 'Test Badge' );
+
+		$this->assertSame( 1, $this->issuance->queued[0]['trigger_id'] );
+		$this->assertArrayNotHasKey( 'trigger_id', $this->issuance->queued[1] );
 	}
 }

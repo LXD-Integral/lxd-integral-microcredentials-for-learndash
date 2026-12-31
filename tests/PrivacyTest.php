@@ -33,7 +33,7 @@ final class PrivacyTest extends TestCase {
 		self::assertIsCallable( $erasers['lxd-integral-microcredentials-for-learndash']['callback'] );
 	}
 
-	public function test_export_queries_awards_by_user_id_and_email(): void {
+	public function test_export_queries_awards_by_account_and_by_a_deleted_accounts_address(): void {
 		obld_test_add_user( 7, 'learner@example.test' );
 
 		$result = ( new Privacy() )->export( 'learner@example.test' );
@@ -42,7 +42,8 @@ final class PrivacyTest extends TestCase {
 		self::assertSame( array(), $result['data'] );
 		$sql = $GLOBALS['wpdb']->queries[0];
 		self::assertStringContainsString( 'FROM wp_obld_awards a', $sql );
-		self::assertStringContainsString( "WHERE a.user_id = 7 OR a.recipient_email = 'learner@example.test'", $sql );
+		self::assertStringContainsString( 'WHERE a.user_id = 7', $sql );
+		self::assert_address_matches_deleted_accounts_only( 'learner@example.test', $sql );
 	}
 
 	public function test_erase_blanks_award_emails_and_deletes_the_users_log_rows(): void {
@@ -53,7 +54,9 @@ final class PrivacyTest extends TestCase {
 		self::assertTrue( $result['done'] );
 		$queries = $GLOBALS['wpdb']->queries;
 		self::assertCount( 2, $queries );
-		self::assertStringContainsString( "UPDATE wp_obld_awards SET recipient_email = '' WHERE ( user_id = 7 OR recipient_email = 'learner@example.test' )", $queries[0] );
+		self::assertStringContainsString( "UPDATE wp_obld_awards a SET a.recipient_email = ''", $queries[0] );
+		self::assertStringContainsString( 'a.user_id = 7', $queries[0] );
+		self::assert_address_matches_deleted_accounts_only( 'learner@example.test', $queries[0] );
 		self::assertSame( 'DELETE FROM wp_obld_logs WHERE user_id = 7', $queries[1] );
 	}
 
@@ -62,6 +65,21 @@ final class PrivacyTest extends TestCase {
 
 		self::assertTrue( $result['done'] );
 		self::assertCount( 1, $GLOBALS['wpdb']->queries );
-		self::assertStringContainsString( "user_id = 0 OR recipient_email = 'nobody@example.test'", $GLOBALS['wpdb']->queries[0] );
+		self::assertStringContainsString( 'a.user_id = 0', $GLOBALS['wpdb']->queries[0] );
+		self::assert_address_matches_deleted_accounts_only( 'nobody@example.test', $GLOBALS['wpdb']->queries[0] );
+	}
+
+	/**
+	 * An address can pass to another person, so on its own it may only match an
+	 * award whose account is gone.
+	 *
+	 * @param string $email Address in the request.
+	 * @param string $sql   Query issued.
+	 */
+	private static function assert_address_matches_deleted_accounts_only( string $email, string $sql ): void {
+		self::assertStringContainsString(
+			"OR ( a.recipient_email = '{$email}' AND NOT EXISTS ( SELECT 1 FROM wp_users u WHERE u.ID = a.user_id ) )",
+			$sql
+		);
 	}
 }
